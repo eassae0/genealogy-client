@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { cardWidth, directRelations, layoutTree, loadGenealogy, relationError, saveGenealogy } from './genealogy';
+import { fetchGenealogy, loadServerUrl, normalizeServerUrl, saveServerUrl, writeCharacter, writeRelation } from './serverApi';
 import type { Character, Relation } from './genealogy';
 import './styles.css';
 
@@ -174,7 +175,11 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
 }
 
 function App() {
-  const [data, setData] = useState(loadGenealogy);
+  const [serverUrl, setServerUrl] = useState(loadServerUrl);
+  const [ready, setReady] = useState(!serverUrl);
+  const [busy, setBusy] = useState(Boolean(serverUrl));
+  const initialServer = useRef(serverUrl);
+  const [data, setData] = useState(() => serverUrl ? { characters: [], relations: [] } : loadGenealogy());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [displayedId, setDisplayedId] = useState<string | null>(null);
   const [panelVisible, setPanelVisible] = useState(false);
@@ -196,7 +201,24 @@ function App() {
   const children = data.characters.filter(({ id }) =>
     data.relations.some(({ parent, child }) => child === id && parent === displayedId));
 
-  useEffect(() => { saveGenealogy(data); }, [data]);
+  useEffect(() => { if (!serverUrl) saveGenealogy(data); }, [data, serverUrl]);
+  useEffect(() => {
+    const url = initialServer.current;
+    if (!url) return;
+    let canceled = false;
+    fetchGenealogy(url).then((tree) => {
+      if (canceled) return;
+      setData(tree);
+      setReady(true);
+    }).catch((failure: Error) => {
+      if (canceled) return;
+      setError(failure.message);
+      setDialog('connection');
+    }).finally(() => {
+      if (!canceled) setBusy(false);
+    });
+    return () => { canceled = true; };
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(''), 2800);
@@ -233,14 +255,40 @@ function App() {
   }
 
   function openDialog(next: DialogState) {
+    if (busy) return;
     setSearchOpen(false);
     setLinkMode(null);
     setError('');
     setDialog(next);
   }
 
-  function saveCharacter(event: FormEvent<HTMLFormElement>) {
+  async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    const value = String(new FormData(event.currentTarget).get('serverUrl') ?? '');
+    setError('');
+    setBusy(true);
+    try {
+      const url = normalizeServerUrl(value);
+      const tree = await fetchGenealogy(url);
+      saveServerUrl(url);
+      setServerUrl(url);
+      setData(tree);
+      setSelectedId(null);
+      setDrawnRelation(null);
+      setReady(true);
+      setDialog(null);
+      setNotice('Подключено к серверу');
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCharacter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !ready) return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get('name') ?? '').trim();
     if (!name) {
@@ -248,22 +296,32 @@ function App() {
       return;
     }
     const existing = dialog === 'edit' ? selected : undefined;
-    const character = {
-      id: existing?.id ?? crypto.randomUUID(),
+    const fields = {
       name,
       species: String(form.get('species') ?? '').trim(),
       description: String(form.get('description') ?? '').trim(),
       portrait: existing?.portrait ?? 5,
     };
-    setData((current) => ({
-      ...current,
-      characters: existing
-        ? current.characters.map((item) => item.id === existing.id ? character : item)
-        : [...current.characters, character],
-    }));
-    setDialog(null);
-    select(character.id);
-    setNotice(existing ? 'Карточка обновлена' : 'Персонаж добавлен');
+    setError('');
+    setBusy(true);
+    try {
+      const character = serverUrl
+        ? await writeCharacter(serverUrl, fields, existing?.id)
+        : { id: existing?.id ?? crypto.randomUUID(), ...fields };
+      setData((current) => ({
+        ...current,
+        characters: existing
+          ? current.characters.map((item) => item.id === existing.id ? character : item)
+          : [...current.characters, character],
+      }));
+      setDialog(null);
+      setSelectedId(character.id);
+      setNotice(existing ? 'Карточка обновлена' : 'Персонаж добавлен');
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function startLink() {
@@ -273,7 +331,8 @@ function App() {
     setLinkMode({ parentId: null, error: '' });
   }
 
-  function pickForLink(id: string) {
+  async function pickForLink(id: string) {
+    if (busy || !ready) return;
     if (!linkMode?.parentId) {
       setLinkMode({ parentId: id, error: '' });
       return;
@@ -284,10 +343,24 @@ function App() {
       setLinkMode({ ...linkMode, error: issue });
       return;
     }
-    setData((current) => ({ ...current, relations: directRelations([...current.relations, relation]) }));
-    setDrawnRelation(relation);
-    setLinkMode(null);
-    setNotice('Родственная связь добавлена');
+    setBusy(true);
+    try {
+      const result = serverUrl ? await writeRelation(serverUrl, relation) : null;
+      setData((current) => ({
+        ...current,
+        relations: result
+          ? [...current.relations.filter((edge) => !result.removedRelations.some(
+              (removed) => removed.parent === edge.parent && removed.child === edge.child)), result.relation]
+          : directRelations([...current.relations, relation]),
+      }));
+      setDrawnRelation(relation);
+      setLinkMode(null);
+      setNotice('Родственная связь добавлена');
+    } catch (failure) {
+      setLinkMode((current) => current && { ...current, error: (failure as Error).message });
+    } finally {
+      setBusy(false);
+    }
   }
 
   function renderFamily(title: string, relatives: Character[], icon: 'up' | 'down') {
@@ -332,12 +405,14 @@ function App() {
         </div>}
       </div>
       <div className="top-actions">
-        <button type="button" className="button connection" onClick={() => openDialog('connection')}><span />Демо</button>
+        <button type="button" className="button connection" disabled={busy} onClick={() => openDialog('connection')}>
+          <span />{serverUrl && ready ? 'Сервер' : 'Подключение'}
+        </button>
         <button type="button" className="button outline link-button" aria-pressed={!!linkMode}
-          aria-label="Связать персонажей" disabled={data.characters.length < 2} onClick={() => linkMode ? setLinkMode(null) : startLink()}>
+          aria-label="Связать персонажей" disabled={busy || !ready || data.characters.length < 2} onClick={() => linkMode ? setLinkMode(null) : startLink()}>
           <Icon name="link" /><span>Связать</span>
         </button>
-        <button type="button" className="button primary" onClick={() => openDialog('new')}><Icon name="plus" />Персонаж</button>
+        <button type="button" className="button primary" disabled={busy || !ready} onClick={() => openDialog('new')}><Icon name="plus" />Персонаж</button>
       </div>
     </header>
 
@@ -383,13 +458,28 @@ function App() {
         <label>Описание<textarea name="description" maxLength={400} rows={4} defaultValue={dialog === 'edit' ? selected?.description : ''} /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions"><button type="button" className="button outline" onClick={() => setDialog(null)}>Отмена</button>
-          <button type="submit" className="button primary">Сохранить</button></div>
+          <button type="submit" className="button primary" disabled={busy}>Сохранить</button></div>
       </form>
     </Modal>}
 
-    {dialog === 'connection' && <Modal title="Демо-режим" onClose={() => setDialog(null)}>
-      <p className="dialog-note">Вы можете менять карточки и дерево. Изменения сохраняются в этом браузере.</p>
-      <div className="modal-actions"><button type="button" className="button primary" onClick={() => setDialog(null)}>К дереву</button></div>
+    {dialog === 'connection' && <Modal title="Подключение к серверу" onClose={() => setDialog(null)}>
+      <form className="dialog-form" onSubmit={connect}>
+        <label>Адрес сервера<input name="serverUrl" type="url" required autoFocus disabled={busy}
+          defaultValue={serverUrl || 'http://localhost:3000'} /></label>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="button outline" disabled={busy} onClick={() => {
+            saveServerUrl('');
+            setServerUrl('');
+            setData(loadGenealogy());
+            setSelectedId(null);
+            setDrawnRelation(null);
+            setReady(true);
+            setDialog(null);
+          }}>Демо-режим</button>
+          <button type="submit" className="button primary" disabled={busy}>{busy ? 'Подключаемся…' : 'Подключиться'}</button>
+        </div>
+      </form>
     </Modal>}
 
     <div className={`toast ${notice ? 'visible' : ''}`} role="status">{notice}</div>
