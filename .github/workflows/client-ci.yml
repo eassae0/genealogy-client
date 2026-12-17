@@ -50,6 +50,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Check out the original design
+        uses: actions/checkout@v6
+        with:
+          ref: 80c05f0cfced6cfd63525265265a5317044f1941
+          path: classic
+          persist-credentials: false
+      - name: Build the original design
+        working-directory: classic
+        run: |
+          npm ci
+          npm run build
+          mv dist ../dist/classic
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
