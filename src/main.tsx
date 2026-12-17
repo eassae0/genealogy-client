@@ -28,7 +28,12 @@ function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) 
 }
 
 function Portrait({ index, className = '' }: { index: number; className?: string }) {
-  const style = { backgroundPosition: `${(index % 3) * 50}% ${index >= 3 ? 100 : 0}%` };
+  const tile = (index - 6) % 15;
+  const style = index >= 6 ? {
+    backgroundImage: `url(./family-${index < 21 ? 1 : 2}.png)`,
+    backgroundSize: '500% 300%',
+    backgroundPosition: `${(tile % 5) * 25}% ${Math.floor(tile / 5) * 50}%`,
+  } : { backgroundPosition: `${(index % 3) * 50}% ${index >= 3 ? 100 : 0}%` };
   return <div className={`portrait ${className}`} aria-hidden="true"><div style={style} /></div>;
 }
 

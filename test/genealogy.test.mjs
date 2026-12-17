@@ -27,3 +27,17 @@ test('расставляет персонажей по поколениям и �
     assert(levels.get(parent) < levels.get(child));
   }
 });
+
+test('35 уникальных портретов и семь поколений без перестановки ветвей', () => {
+  const { nodes, connectors } = layoutTree(demo);
+  assert.equal(new Set(nodes.map(n => n.character.portrait)).size, 35);
+  assert.equal(new Set(nodes.map(n => n.character.name)).size, 35);
+  const positions = new Map(nodes.map(n => [n.character.id, n]));
+  const rows = Object.values(Object.groupBy(nodes, n => n.y));
+  assert.deepEqual(rows.map(row => row.length), [2, 4, 9, 9, 7, 3, 1]);
+  for (const row of rows.slice(1)) {
+    const parents = row.flatMap(n => connectors.filter(e => e.child === n.character.id)
+      .map(e => positions.get(e.parent).x));
+    assert.deepEqual(parents, parents.toSorted((a, b) => a - b));
+  }
+});
