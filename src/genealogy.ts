@@ -164,7 +164,7 @@ export function relationError({ parent, child }: Relation, relations: Relation[]
 
 export const cardWidth = 164;
 const cardHeight = 126;
-const columnPitch = 202;
+const columnPitch = 196;
 const top = 29;
 
 type TreeNode = { character: Character; x: number; y: number };
@@ -212,7 +212,8 @@ export function layoutTree({ characters, relations }: Genealogy) {
   let rowTop = top;
   for (let row = 0; row < rows.length; row++) {
     rowTops.push(rowTop);
-    rowTop += cardHeight + Math.max(56, 27 + (routeTracks.get(row) ?? 0) * 10);
+    const tracks = routeTracks.get(row) ?? 0;
+    rowTop += cardHeight + Math.max(48, 24 + tracks * 6, tracks * 10 - 12);
   }
   const widestRow = Math.max(1, ...rows.map((row) => row.length));
   const cardArea = (widestRow - 1) * columnPitch + cardWidth;

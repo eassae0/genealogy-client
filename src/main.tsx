@@ -22,7 +22,7 @@ const icons = {
 
 function Icon({ name, size = 18 }: { name: keyof typeof icons; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={icons[name]} />
   </svg>;
 }
@@ -68,8 +68,9 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
   const [panning, setPanning] = useState(false);
-  const shift = selectedId ? -Math.min(195, size.width * (size.width < 700 ? .11 : .14)) : 0;
-  const fit = Math.max(.25, Math.min(1.3, (size.width - 32) / tree.width, (size.height - 39) / tree.height));
+  const panelSpace = selectedId && size.width > 840 ? (size.width > 1130 ? 368 : 324) : 0;
+  const shift = panelSpace ? -panelSpace / 2 : selectedId ? -size.width * .08 : 0;
+  const fit = Math.max(.05, Math.min(1.3, (size.width - panelSpace - 32) / tree.width, (size.height - 39) / tree.height));
   const isDrawn = ({ parent, child }: Relation) => drawnRelation?.parent === parent && drawnRelation.child === child;
   const connections = drawnRelation
     ? [...tree.connectors.filter((edge) => !isDrawn(edge)), ...tree.connectors.filter(isDrawn)]
@@ -94,7 +95,7 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
       const y = event.clientY - rect.top - rect.height / 2;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
       setCamera((current) => {
-        const zoom = Math.min(2.7, Math.max(.45, current.zoom * Math.exp(-delta * .0016)));
+        const zoom = Math.min(6, Math.max(.45, current.zoom * Math.exp(-delta * .0016)));
         const ratio = zoom / current.zoom;
         return { x: x - (x - current.x) * ratio, y: y - (y - current.y) * ratio, zoom };
       });
@@ -133,7 +134,7 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
   }
 
   function zoomBy(multiplier: number) {
-    setCamera((current) => ({ ...current, zoom: Math.min(2.7, Math.max(.45, current.zoom * multiplier)) }));
+    setCamera((current) => ({ ...current, zoom: Math.min(6, Math.max(.45, current.zoom * multiplier)) }));
   }
 
   return <>
@@ -144,7 +145,7 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
         if (event.detail && blockClick.current) { event.stopPropagation(); blockClick.current = false; }
       }}>
       <div className="tree-anchoring" style={{ transform: `translateX(${shift}px)` }}>
-        <div className="graph" style={{ width: tree.width, height: tree.height,
+        <div className="graph" style={{ fontSize: Math.min(23, Math.max(16, 12 / (fit * camera.zoom))), width: tree.width, height: tree.height,
           transform: `translate(${camera.x}px, ${camera.y}px) scale(${fit * camera.zoom}) translate(-50%, -50%)` }}>
           <svg viewBox={`0 0 ${tree.width} ${tree.height}`} aria-hidden="true" className="edges">
             {connections.map(({ path, head, parent, child }) => {
@@ -160,8 +161,10 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
           {tree.nodes.map(({ character, x, y }) => {
             const picked = character.id === selectedId || character.id === linkMode?.parentId;
             const muted = matches && !matches.has(character.id);
+            const relative = selectedId && tree.connectors.some(({ parent, child }) =>
+              (parent === selectedId && child === character.id) || (child === selectedId && parent === character.id));
             return <button key={character.id} type="button" aria-pressed={picked}
-              className={`node ${picked ? 'selected' : ''} ${muted ? 'muted' : ''}`}
+              className={`node ${picked ? 'selected' : relative ? 'relative' : ''} ${muted ? 'muted' : ''}`}
               style={{ left: x - cardWidth / 2, top: y }} onClick={() => onSelect(character.id)}>
               <Portrait index={character.portrait} />
               <span>{character.name}</span>
@@ -173,7 +176,7 @@ function TreeCanvas({ tree, selectedId, matches, linkMode, drawnRelation, onSele
     <div className="graph-zoom" aria-label="Масштаб дерева">
       <button type="button" className="icon-button" aria-label="Уменьшить" onClick={() => zoomBy(1 / 1.2)} disabled={camera.zoom <= .45}><Icon name="minus" size={17} /></button>
       <output>{Math.round(camera.zoom * 100)}%</output>
-      <button type="button" className="icon-button" aria-label="Увеличить" onClick={() => zoomBy(1.2)} disabled={camera.zoom >= 2.7}><Icon name="plus" size={17} /></button>
+      <button type="button" className="icon-button" aria-label="Увеличить" onClick={() => zoomBy(1.2)} disabled={camera.zoom >= 6}><Icon name="plus" size={17} /></button>
       <button type="button" className="icon-button" aria-label="Вернуть дерево в центр" onClick={() => setCamera({ x: 0, y: 0, zoom: 1 })}><Icon name="fit" size={17} /></button>
     </div>
   </>;
@@ -394,7 +397,7 @@ function App() {
           }
         }}>
           <Icon name="search" />
-          <input type="search" aria-label="Найти персонажа" placeholder="Найти персонажа" value={query} onFocus={() => setSearchOpen(true)}
+          <input type="search" aria-label="Найти персонажа" placeholder="Поиск по имени или виду" value={query} onFocus={() => setSearchOpen(true)}
             onChange={(event) => { setQuery(event.target.value); setSearchOpen(true); }}
             onKeyDown={(event) => { if (event.key === 'Escape') setSearchOpen(false); }} />
         </form>
@@ -411,7 +414,7 @@ function App() {
       </div>
       <div className="top-actions">
         <button type="button" className="button connection" disabled={busy} onClick={() => openDialog('connection')}>
-          <span />{serverUrl && ready ? 'Сервер' : 'Подключение'}
+          <span className={serverUrl && ready ? "online" : undefined} />{serverUrl && ready ? 'Сервер' : 'Подключение'}
         </button>
         <button type="button" className="button outline link-button" aria-pressed={!!linkMode}
           aria-label="Связать персонажей" disabled={busy || !ready || data.characters.length < 2} onClick={() => linkMode ? setLinkMode(null) : startLink()}>
@@ -423,8 +426,13 @@ function App() {
 
     <main className="workspace" onClick={() => { if (searchOpen) setSearchOpen(false); }}>
       <section className="tree-region" aria-label="Родословная">
-        <div className="page-heading">
-          <div><h1>Родословная</h1><p>Семья с Туманной гряды</p></div>
+        <div className="page-heading" hidden={!!linkMode || !!selectedId}>
+          <p>Семья с Туманной гряды</p>
+          <h1>Родословная</h1>
+          <dl>
+            <div><dt>Персонажи</dt><dd>{data.characters.length}</dd></div>
+            <div><dt>Поколения</dt><dd>{new Set(tree.nodes.map(node => node.y)).size}</dd></div>
+          </dl>
         </div>
         <TreeCanvas tree={tree} selectedId={selectedId} linkMode={linkMode} drawnRelation={drawnRelation}
           matches={queryText ? new Set(matches.map(({ id }) => id)) : null} onSelect={select} />
