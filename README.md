@@ -12,7 +12,7 @@
 При запущенном Docker выполни следующие команды.
 
 ```powershell
-docker run --rm -p 127.0.0.1:3000:3000 -e DB_PATH=/data/genealogy.sqlite ghcr.io/eassae0/genealogy-server:latest
+docker run --rm -p 127.0.0.1:3000:3000 -e DB_PATH=/data/genealogy.sqlite ghcr.io/eassae0/genealogy-server
 ```
 
 Образ публичный. Том `genealogy-data` сохраняет файл SQLite при удалении контейнера. Ответ `{"status":"ok"}` на [странице проверки сервера](http://localhost:3000/api/health) подтверждает, что API доступен.
